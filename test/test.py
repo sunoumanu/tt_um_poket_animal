@@ -1,40 +1,228 @@
-# SPDX-FileCopyrightText: © 2024 Tiny Tapeout
+# SPDX-FileCopyrightText: © 2026 Vladimir Velikanov
 # SPDX-License-Identifier: Apache-2.0
+#
+# Lifecycle verification for the silicon pet.
+# Runs in turbo mode: tick = 64 clks, frame = 4 clks.
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import ClockCycles
+from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge, Timer
+
+TICK = 64  # clocks per hunger tick at speed 2'b11 (turbo)
+CTRL = 0x0C  # idle ui_in: speed = 2'b11 (turbo), buttons released
+
+# Faces (7-segment, segments a..g = uo[0..6], dp = uo[7])
+FACE_MEH = 0x40  # '-'
+FACE_H = 0x76  # 'H'
+FACE_F = 0x71  # 'F'
+FACE_B = 0x7C  # 'b'  (bloated)
+GRAVESTONE = 0xDE  # 'd' + dp (a single tear)
+
+
+# ------------------------------------------------------------------ helpers
+
+def uio(dut):
+    return dut.uio_out.value.to_unsigned()
+
+
+def alive(dut):
+    return uio(dut) & 1
+
+
+def hb(dut):
+    return (uio(dut) >> 1) & 1
+
+
+def cause(dut):
+    return (uio(dut) >> 2) & 1
+
+
+def sick(dut):
+    return (uio(dut) >> 3) & 1
+
+
+def hunger(dut):
+    return (uio(dut) >> 4) & 3
+
+
+def wiggle(dut):
+    return (uio(dut) >> 6) & 1
+
+
+def tick_pulse(dut):
+    return (uio(dut) >> 7) & 1
+
+
+def face(dut):
+    return dut.uo_out.value.to_unsigned() & 0x7F
+
+
+def dp(dut):
+    return (dut.uo_out.value.to_unsigned() >> 7) & 1
+
+
+async def start(dut):
+    """Start the clock and (re)incarnate the pet in turbo mode."""
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    dut.ena.value = 1
+    dut.uio_in.value = 0
+    dut.ui_in.value = CTRL
+    dut.rst_n.value = 0
+    await ClockCycles(dut.clk, 5)
+    dut.rst_n.value = 1
+    await ClockCycles(dut.clk, 2)
+    await Timer(1, "ns")
+
+
+async def press(dut, bit):
+    dut.ui_in.value = CTRL | bit
+    await ClockCycles(dut.clk, 4)
+    dut.ui_in.value = CTRL
+    await ClockCycles(dut.clk, 4)
+    await Timer(1, "ns")
+
+
+async def press_feed(dut):
+    await press(dut, 0x01)
+
+
+async def press_pet(dut):
+    await press(dut, 0x02)
+
+
+async def wait_ticks(dut, n):
+    await ClockCycles(dut.clk, n * TICK)
+    await Timer(1, "ns")
+
+
+async def watch_blink(dut, pattern, cycles):
+    """Watch uo for a while; report seen-on and seen-off of a pattern."""
+    saw_on = saw_off = False
+    for _ in range(cycles):
+        await ClockCycles(dut.clk, 1)
+        await Timer(1, "ns")
+        if face(dut) == pattern:
+            saw_on = True
+        if face(dut) == 0:
+            saw_off = True
+    return saw_on, saw_off
+
+
+async def sync_to_tick(dut):
+    """Return one clock after the edge where a tick pulse (uio_out[7]) lands."""
+    while True:
+        await FallingEdge(dut.clk)
+        if tick_pulse(dut):
+            break
+    await RisingEdge(dut.clk)  # the edge where the tick takes effect
+    await RisingEdge(dut.clk)
+    await Timer(1, "ns")
+
+
+async def sample(dut):
+    await ClockCycles(dut.clk, 1)
+    await Timer(1, "ns")
+
+
+# -------------------------------------------------------------------- tests
+
+@cocotb.test()
+async def test_birth_to_starvation(dut):
+    await start(dut)
+
+    # ---- 1. birth ----
+    assert alive(dut) == 1 and hunger(dut) == 1, "wakes up alive and peckish"
+    assert face(dut) == FACE_MEH, "peckish face is '-'"
+
+    # ---- 2. it gets hungry ----
+    await wait_ticks(dut, 1)
+    assert hunger(dut) == 2, "hunger grows after one tick"
+    saw_on, saw_off = await watch_blink(dut, FACE_H, TICK // 2)
+    assert saw_on and saw_off, "'H' blinks when hungry"
+
+    # ---- 3. feeding works ----
+    await press_feed(dut)
+    assert hunger(dut) == 1, "one meal, one hunger less"
+    await press_feed(dut)
+    assert hunger(dut) == 0, "full"
+    assert dp(dut) == 1, "nom indicator (dp) lights while eating"
+
+    # ---- 4. contentment: the chase animation moves ----
+    # sync to a tick so hunger can't creep up mid-measurement (turbo ticks
+    # are only 64 clks apart), top the pet up, then sample two frames
+    await sync_to_tick(dut)
+    if hunger(dut) != 0:  # top up right after the tick
+        await press_feed(dut)
+    f1 = face(dut)
+    await ClockCycles(dut.clk, 8)  # 2 frames later
+    await Timer(1, "ns")
+    f2 = face(dut)
+    assert hunger(dut) == 0 and f1 != f2, "content pet plays (animation moves)"
+
+    # ---- 5. petting -> joy wiggle ----
+    await press_pet(dut)
+    assert wiggle(dut) == 1, "petting causes wiggling"
+
+    # ---- 6. starvation arc ----
+    await wait_ticks(dut, 3)  # hunger 0 -> 3
+    assert hunger(dut) == 3 and alive(dut) == 1, "starving but hanging on"
+    saw_on, saw_off = await watch_blink(dut, FACE_F, TICK // 4)
+    assert saw_on and saw_off, "'F' flashes fast: FEED ME"
+    await wait_ticks(dut, 2)  # grace period expires
+    assert alive(dut) == 0, "nobody came. it starved"
+    assert cause(dut) == 0, "cause of death: starvation"
+    assert dut.uo_out.value.to_unsigned() == GRAVESTONE, "gravestone face 'd' with a tear"
+    await press_feed(dut)
+    assert alive(dut) == 0, "feeding the dead does nothing (necromancy unsupported)"
 
 
 @cocotb.test()
-async def test_project(dut):
-    dut._log.info("Start")
+async def test_overfeeding_arc(dut):
+    # ---- 7. reincarnation ----
+    await start(dut)
+    assert alive(dut) == 1 and hunger(dut) == 1, "reset reincarnates the pet"
 
-    # Set the clock period to 10 us (100 KHz)
-    clock = Clock(dut.clk, 10, unit="us")
-    cocotb.start_soon(clock.start())
+    # ---- 8. overfeeding arc: love hurts ----
+    await press_feed(dut)  # hunger 1 -> 0
+    await press_feed(dut)  # surplus snack 1
+    await press_feed(dut)  # surplus snack 2
+    assert sick(dut) == 0, "two extra snacks: still ok"
+    await press_feed(dut)  # surplus snack 3 -> sick
+    assert sick(dut) == 1 and alive(dut) == 1, "three extra snacks: bloated and sick"
+    assert face(dut) == FACE_B, "sick face is 'b'"
 
-    # Reset
-    dut._log.info("Reset")
-    dut.ena.value = 1
-    dut.ui_in.value = 0
-    dut.uio_in.value = 0
-    dut.rst_n.value = 0
-    await ClockCycles(dut.clk, 10)
-    dut.rst_n.value = 1
+    # ---- 9. recovery when left alone ----
+    await wait_ticks(dut, 2)
+    assert sick(dut) == 0 and alive(dut) == 1 and hunger(dut) == 1, \
+        "rest cures indigestion"
 
-    dut._log.info("Test project behavior")
+    # ---- 10. death by love ----
+    for _ in range(4):  # full -> sick again
+        await press_feed(dut)
+    assert sick(dut) == 1, "sick again (it never learns. neither do you)"
+    await press_feed(dut)
+    assert alive(dut) == 1, "one meal while sick: suffering"
+    await press_feed(dut)
+    assert alive(dut) == 0 and cause(dut) == 1, "cause of death: love"
 
-    # Set the input values you want to test
-    dut.ui_in.value = 20
-    dut.uio_in.value = 30
 
-    # Wait for one clock cycle to see the output values
-    await ClockCycles(dut.clk, 1)
+@cocotb.test()
+async def test_heartbeat(dut):
+    # ---- 11. the heart ----
+    await start(dut)
 
-    # The following assersion is just an example of how to check the output values.
-    # Change it to match the actual expected output of your module:
-    assert dut.uo_out.value == 50
+    h0 = hb(dut)
+    toggled = False
+    for _ in range(TICK):
+        await sample(dut)
+        if hb(dut) != h0:
+            toggled = True
+    assert toggled, "heart beats while alive"
 
-    # Keep testing the module by changing the input values, waiting for
-    # one or more clock cycles, and asserting the expected output values.
+    await wait_ticks(dut, 5)  # let it die again (sorry)
+    any_beat = False
+    for _ in range(TICK):
+        await sample(dut)
+        if hb(dut) != 0:
+            any_beat = True
+    assert not any_beat and alive(dut) == 0, "heart stops when dead"
