@@ -11,6 +11,12 @@ from cocotb.triggers import ClockCycles, FallingEdge, RisingEdge, Timer
 TICK = 64  # clocks per hunger tick at speed 2'b11 (turbo)
 CTRL = 0x0C  # idle ui_in: speed = 2'b11 (turbo), buttons released
 
+CLOCK_PERIOD_NS = 100  # the recommended 10 MHz clock
+# Outputs are sampled this long after a rising edge. Must be comfortably larger
+# than the gate delays in the GL netlist (compiled with -DUNIT_DELAY=#1) and
+# smaller than half the clock period.
+SETTLE_NS = 10
+
 # Faces (7-segment, segments a..g = uo[0..6], dp = uo[7])
 FACE_MEH = 0x40  # '-'
 FACE_H = 0x76  # 'H'
@@ -63,7 +69,7 @@ def dp(dut):
 
 async def start(dut):
     """Start the clock and (re)incarnate the pet in turbo mode."""
-    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    cocotb.start_soon(Clock(dut.clk, CLOCK_PERIOD_NS, unit="ns").start())
     dut.ena.value = 1
     dut.uio_in.value = 0
     dut.ui_in.value = CTRL
@@ -71,7 +77,7 @@ async def start(dut):
     await ClockCycles(dut.clk, 5)
     dut.rst_n.value = 1
     await ClockCycles(dut.clk, 2)
-    await Timer(1, "ns")
+    await Timer(SETTLE_NS, "ns")
 
 
 async def press(dut, bit):
@@ -79,7 +85,7 @@ async def press(dut, bit):
     await ClockCycles(dut.clk, 4)
     dut.ui_in.value = CTRL
     await ClockCycles(dut.clk, 4)
-    await Timer(1, "ns")
+    await Timer(SETTLE_NS, "ns")
 
 
 async def press_feed(dut):
@@ -92,7 +98,7 @@ async def press_pet(dut):
 
 async def wait_ticks(dut, n):
     await ClockCycles(dut.clk, n * TICK)
-    await Timer(1, "ns")
+    await Timer(SETTLE_NS, "ns")
 
 
 async def watch_blink(dut, pattern, cycles):
@@ -100,7 +106,7 @@ async def watch_blink(dut, pattern, cycles):
     saw_on = saw_off = False
     for _ in range(cycles):
         await ClockCycles(dut.clk, 1)
-        await Timer(1, "ns")
+        await Timer(SETTLE_NS, "ns")
         if face(dut) == pattern:
             saw_on = True
         if face(dut) == 0:
@@ -116,12 +122,12 @@ async def sync_to_tick(dut):
             break
     await RisingEdge(dut.clk)  # the edge where the tick takes effect
     await RisingEdge(dut.clk)
-    await Timer(1, "ns")
+    await Timer(SETTLE_NS, "ns")
 
 
 async def sample(dut):
     await ClockCycles(dut.clk, 1)
-    await Timer(1, "ns")
+    await Timer(SETTLE_NS, "ns")
 
 
 # -------------------------------------------------------------------- tests
@@ -155,7 +161,7 @@ async def test_birth_to_starvation(dut):
         await press_feed(dut)
     f1 = face(dut)
     await ClockCycles(dut.clk, 8)  # 2 frames later
-    await Timer(1, "ns")
+    await Timer(SETTLE_NS, "ns")
     f2 = face(dut)
     assert hunger(dut) == 0 and f1 != f2, "content pet plays (animation moves)"
 
