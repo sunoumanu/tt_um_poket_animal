@@ -49,7 +49,7 @@ Metabolism is clock-proportional: halve the clock and it lives twice as long
 
 ## Pinout
 
-- `ui[0]` feed button, `ui[1]` pet button, `ui[3:2]` speed select
+- `ui[0]` feed button, `ui[1]` pet button (both debounced on-chip, ~6.6 ms), `ui[3:2]` speed select
 - `uo[7:0]` 7-segment face `{dp, g, f, e, d, c, b, a}`
 - `uio[7:0]` status (all outputs): alive, heartbeat, cause of death, sick,
   hunger[1:0], wiggle, tick pulse

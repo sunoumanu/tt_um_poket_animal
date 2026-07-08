@@ -203,7 +203,13 @@ async def test_overfeeding_arc(dut):
         "rest cures indigestion"
 
     # ---- 10. death by love ----
-    for _ in range(4):  # full -> sick again
+    # sync to a tick first: a meal lands ~5 clocks into a press now that
+    # the buttons are debounced, and this run of quick meals must not
+    # straddle a tick (which would eat one surplus snack)
+    await sync_to_tick(dut)  # the tick also bumps hunger 1 -> 2
+    for _ in range(2):  # back to full
+        await press_feed(dut)
+    for _ in range(3):  # three surplus snacks -> sick again
         await press_feed(dut)
     assert sick(dut) == 1, "sick again (it never learns. neither do you)"
     await press_feed(dut)
@@ -232,3 +238,37 @@ async def test_heartbeat(dut):
         if hb(dut) != 0:
             any_beat = True
     assert not any_beat and alive(dut) == 0, "heart stops when dead"
+
+
+@cocotb.test()
+async def test_button_bounce(dut):
+    """A press whose contacts bounce must register as exactly one meal.
+
+    At sim speed the debounce window is 2 clocks: 1-clock chatter is
+    rejected, levels stable for >= 2 clocks are accepted. At the hardware
+    speeds the same logic uses a ~6.6 ms window.
+    """
+    await start(dut)
+    await wait_ticks(dut, 1)
+    assert hunger(dut) == 2, "worked up an appetite"
+
+    # press: contact chatter, then settle closed
+    for _ in range(4):
+        dut.ui_in.value = CTRL | 0x01
+        await ClockCycles(dut.clk, 1)
+        dut.ui_in.value = CTRL
+        await ClockCycles(dut.clk, 1)
+    dut.ui_in.value = CTRL | 0x01
+    await ClockCycles(dut.clk, 8)
+    # release: contact chatter, then settle open
+    for _ in range(4):
+        dut.ui_in.value = CTRL
+        await ClockCycles(dut.clk, 1)
+        dut.ui_in.value = CTRL | 0x01
+        await ClockCycles(dut.clk, 1)
+    dut.ui_in.value = CTRL
+    await ClockCycles(dut.clk, 8)
+    await Timer(SETTLE_NS, "ns")
+
+    assert hunger(dut) == 1, "one bouncy press = exactly one meal"
+    assert sick(dut) == 0 and alive(dut) == 1, "no phantom meals"

@@ -17,6 +17,9 @@
  *   - Death is sticky. The tear (decimal point) is permanent.
  *     Reincarnation is available via rst_n.
  *   - Pet it (ui[1]) and it wiggles happily (all segments flash).
+ *   - Both buttons are debounced on-chip (level must be stable ~6.6 ms
+ *     at 10 MHz), so bouncy real-world switches deliver one meal per
+ *     press instead of stuffing the pet to death.
  *
  * Faces (7-segment, segments a..g = uo[0..6], dp = uo[7]):
  *   content   (hunger 0): a single segment chasing around the ring (playing)
@@ -69,23 +72,59 @@ module tt_um_poket_animal (
     input  wire       rst_n     // active-low reset
 );
 
+  wire [1:0] speed = ui_in[3:2];
+
   // ------------------------------------------------------------------
-  // Buttons: 2FF sync + rising edge
+  // Buttons: 2FF sync + debounce + rising edge. A new level is accepted
+  // only after it has been stable for a whole debounce window, so contact
+  // bounce is filtered on both press and release; holding the button
+  // still counts as a single press. The window is ~6.6 ms at the
+  // recommended 10 MHz clock; at sim speed (2'b11) it shrinks to 2 clocks
+  // so the testbench can press quickly.
   // ------------------------------------------------------------------
-  reg [2:0] feed_s, pet_s;
+  localparam [15:0] DB_WIN_HW  = 16'd65535;  // stable for 65536 clks
+  localparam [15:0] DB_WIN_SIM = 16'd1;      // stable for 2 clks
+
+  wire [15:0] db_win = (speed == 2'b11) ? DB_WIN_SIM : DB_WIN_HW;
+
+  reg [1:0]  feed_sync, pet_sync;  // 2FF synchronizers
+  reg [15:0] feed_cnt, pet_cnt;    // stability counters
+  reg [1:0]  feed_db, pet_db;      // [0] debounced level, [1] delayed copy
+
   always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      feed_s <= 3'b000;
-      pet_s  <= 3'b000;
+      feed_sync <= 2'b00;
+      pet_sync  <= 2'b00;
+      feed_cnt  <= 16'd0;
+      pet_cnt   <= 16'd0;
+      feed_db   <= 2'b00;
+      pet_db    <= 2'b00;
     end else begin
-      feed_s <= {feed_s[1:0], ui_in[0]};
-      pet_s  <= {pet_s[1:0],  ui_in[1]};
+      feed_sync <= {feed_sync[0], ui_in[0]};
+      pet_sync  <= {pet_sync[0],  ui_in[1]};
+
+      if (feed_sync[1] == feed_db[0])
+        feed_cnt <= 16'd0;
+      else if (feed_cnt == db_win) begin
+        feed_db[0] <= feed_sync[1];
+        feed_cnt   <= 16'd0;
+      end else
+        feed_cnt <= feed_cnt + 16'd1;
+      feed_db[1] <= feed_db[0];
+
+      if (pet_sync[1] == pet_db[0])
+        pet_cnt <= 16'd0;
+      else if (pet_cnt == db_win) begin
+        pet_db[0] <= pet_sync[1];
+        pet_cnt   <= 16'd0;
+      end else
+        pet_cnt <= pet_cnt + 16'd1;
+      pet_db[1] <= pet_db[0];
     end
   end
-  wire feed_p = feed_s[1] & ~feed_s[2];
-  wire pet_p  = pet_s[1]  & ~pet_s[2];
 
-  wire [1:0] speed = ui_in[3:2];
+  wire feed_p = feed_db[0] & ~feed_db[1];
+  wire pet_p  = pet_db[0]  & ~pet_db[1];
 
   // ------------------------------------------------------------------
   // Time base: free-running prescaler; tick and frame pulses fire on
