@@ -11,7 +11,7 @@ You can also include images in this folder and reference them in the markdown. E
 
 A tiny tamagochi-style pet that lives in a 7-segment display.
 
-The pet gets hungrier over time (full → peckish → hungry → starving, one level
+The pet gets hungrier over time (full, peckish, hungry, starving, one level
 per metabolic tick) and shows its mood on the display:
 
 | Mood                | Display                                             |
@@ -28,8 +28,8 @@ Pressing **feed** (`ui[0]`) removes one hunger level and the decimal point
 lights up briefly (nom). Feeding a pet that is already full gives it
 indigestion: three surplus snacks make it sick. A sick pet recovers after two
 ticks of rest, but feeding it twice more kills it (cause of death: love).
-Left starving for two ticks, it starves. Death is sticky — the tear is
-permanent — and reincarnation is available via `rst_n`.
+Left starving for two ticks, it starves. Death is sticky (the tear is
+permanent) and reincarnation is available via `rst_n`.
 
 Pressing **pet** (`ui[1]`) makes it wiggle happily. A heartbeat on `uio[1]`
 blinks faster as hunger grows and stops when dead. The remaining `uio` pins
@@ -56,7 +56,7 @@ board already has one). Set the clock to 10 MHz and `ui[3:2]` to `10` (live
 demo speed: one hunger tick every ~0.42 s), then reset.
 
 The pet wakes up alive and slightly peckish (`-`). Watch it get hungry (`H`
-blinking, then `F` flashing) and press `ui[0]` to feed it — the decimal point
+blinking, then `F` flashing) and press `ui[0]` to feed it; the decimal point
 noms. Keep it fed and it plays (a segment chases around the ring). Press
 `ui[1]` to pet it and it wiggles. Overfeed it three snacks past full and it
 gets sick (`b`); let it rest to recover, or keep feeding to learn about
@@ -70,7 +70,7 @@ heartbeat.
 
 ## External hardware
 
-A 7-segment display with a decimal point on `uo_out` (segments a–g on
+A 7-segment display with a decimal point on `uo_out` (segments a-g on
 `uo[6:0]`, decimal point on `uo[7]`), such as the one on the Tiny Tapeout
 demo board. Two push buttons on `ui[0]` (feed) and `ui[1]` (pet), and two
 switches or jumpers on `ui[3:2]` for speed select. Optionally an LED on

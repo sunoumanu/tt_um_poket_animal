@@ -1,19 +1,19 @@
 ![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg) ![](../../workflows/fpga/badge.svg)
 
-# Poket Animal — a silicon pet
+# Poket Animal: a silicon pet
 
 A [Tiny Tapeout](https://tinytapeout.com) submission (1x1 tile): a tiny tamagochi-style
 creature that lives in a 7-segment display, written in plain Verilog.
 
 It gets hungrier over time. Feed it and it noms (the decimal point lights up briefly).
-Feed it too much and it gets sick. Ignore it and it starves. Death is sticky — the tear
+Feed it too much and it gets sick. Ignore it and it starves. Death is sticky: the tear
 (decimal point) is permanent. Reincarnation is available via reset.
 
 Known errata: dies. Workaround: reset.
 
 ## Rules of life
 
-- **Hunger** grows one level per metabolic tick: full → peckish → hungry → starving.
+- **Hunger** grows one level per metabolic tick: full, peckish, hungry, starving.
 - **Feed** (`ui[0]`) removes one hunger level. Feeding a pet that is already full gives it
   indigestion; three surplus snacks make it **sick** (shows `b` for bloated, decimal point
   blinks queasily).
@@ -59,15 +59,15 @@ See [info.yaml](info.yaml) for the full pin table and
 
 ## Repository layout
 
-- `src/project.v` — the entire design; top module `tt_um_poket_animal`
-- `test/test.py` — cocotb lifecycle tests (birth, starvation, overfeeding, heartbeat)
-- `test/tb.v` — passive testbench wrapper that instantiates the design and dumps `tb.fst`
-- `info.yaml` — Tiny Tapeout metadata and pinout
+- `src/project.v` is the entire design; top module `tt_um_poket_animal`
+- `test/test.py` holds the cocotb lifecycle tests (birth, starvation, overfeeding, heartbeat)
+- `test/tb.v` is a passive testbench wrapper that instantiates the design and dumps `tb.fst`
+- `info.yaml` holds the Tiny Tapeout metadata and pinout
 
 ## Running the tests
 
 Requires [Icarus Verilog](https://steveicarus.github.io/iverilog/) and the Python
-packages from `test/requirements.txt` (cocotb needs Python ≤ 3.13):
+packages from `test/requirements.txt` (cocotb needs Python 3.13 or older):
 
 ```sh
 cd test
